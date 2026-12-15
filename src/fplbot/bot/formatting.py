@@ -188,21 +188,26 @@ def render_remaining_detail(
 
 
 def render_edge(table: LiveTable, players: dict[int, Player], limit: int = 25) -> str:
-    """Remaining players split by who else still owns them.
+    """Each manager's starters split by who else owns them.
 
     Points already banked can't be changed; what decides the rest of the
     gameweek is who is left to play. A remaining player nobody else owns is
     pure gain on the league — one everyone owns cancels out however much he
     hauls. Worth separating, and not something the points-scored differential
     view can tell you.
+
+    Players who have already played stay on the view, with the same ownership
+    counts, so "who owned what" is still answerable on a Wednesday. Once the
+    whole gameweek is done the view becomes that ownership picture outright,
+    and it stays up until the next deadline rolls the gameweek over.
     """
     rows = table.ranked_gw()[:limit]
-    head = f"🔮 <b>Where you can still gain</b> · GW{table.event}"
     if not table.team_state:
-        return f"{head}\nNo fixture data yet."
+        return f"🔮 <b>Where you can still gain</b> · GW{table.event}\nNo fixture data yet."
 
-    def pending(r: ManagerLive) -> list[tuple[int, bool]]:
-        out = []
+    def starters(r: ManagerLive) -> tuple[list[tuple[int, bool]], list[tuple[int, bool]]]:
+        """(still to play, already played) as (element, is_captain) pairs."""
+        todo, done = [], []
         for pick in r.picks:
             if pick.effective_multiplier == 0:
                 continue
@@ -210,35 +215,31 @@ def render_edge(table: LiveTable, players: dict[int, Player], limit: int = 25) -
             if player is None:
                 continue
             if table.team_state.get(player.team) in (FixtureState.UPCOMING, FixtureState.LIVE):
-                out.append((pick.element, pick.is_captain))
-        return out
+                todo.append((pick.element, pick.is_captain))
+            else:
+                done.append((pick.element, pick.is_captain))
+        return todo, done
 
     # Fixture state is shared across the league — if he hasn't played for you,
-    # he hasn't played for anyone — so this is a fair like-for-like count.
-    pending_by_row = {r.entry_id: pending(r) for r in rows}
+    # he hasn't played for anyone — so counting owners over every starter gives
+    # the same number as counting over the ones still to play.
+    split = {r.entry_id: starters(r) for r in rows}
     owners: dict[int, int] = {}
-    for items in pending_by_row.values():
-        for element, _ in items:
+    for todo, done in split.values():
+        for element, _ in todo + done:
             owners[element] = owners.get(element, 0) + 1
 
     total = len(rows)
-    blocks = []
-    for r in rows:
-        items = pending_by_row[r.entry_id]
-        if not items:
-            blocks.append(f"<b>{esc(clip(r.team_name, 28))}</b>\n     ✅ all played — nothing left")
-            continue
+    finished = not any(todo for todo, _ in split.values())
 
-        def tag(element: int, is_cap: bool) -> str:
-            name = players[element].web_name
-            return f"{name} ⓒ" if is_cap else name
+    def tag(element: int, is_cap: bool) -> str:
+        name = players[element].web_name
+        return f"{name} ⓒ" if is_cap else name
 
+    def buckets(items: list[tuple[int, bool]]) -> list[str]:
         mine = [tag(e, c) for e, c in items if owners.get(e) == 1]
         some = [f"{tag(e, c)} ×{owners[e]}" for e, c in items if 1 < owners.get(e, 0) < total]
-        everyone = [tag(e, c) for e, c in items if owners.get(e) == total]
-
-        title = (f"<b>{esc(clip(r.team_name, 28))}</b> — "
-                 f"<b>{len(mine)}</b> unique of {len(items)} left")
+        everyone = [tag(e, c) for e, c in items if owners.get(e) == total and total > 1]
         detail = []
         if mine:
             detail.append(f"🔥 only you: {esc(', '.join(mine))}")
@@ -246,15 +247,68 @@ def render_edge(table: LiveTable, players: dict[int, Player], limit: int = 25) -
             detail.append(f"◐ shared: {esc(', '.join(some))}")
         if everyone:
             detail.append(f"⚖️ everyone: {esc(', '.join(everyone))}")
-        blocks.append(title + "\n     " + "\n     ".join(detail))
+        return detail
 
-    return (
-        f"{head}\n\n" + "\n\n".join(blocks)
-        + "\n\n<i>🔥 nobody else has him left — every point is a point gained\n"
-        "◐ ×n = how many managers still have him\n"
-        "⚖️ everyone has him, so he cancels out\n"
-        "ⓒ = captain, counts double</i>"
-    )
+    def played_line(items: list[tuple[int, bool]], with_everyone: bool) -> str | None:
+        bits = []
+        for e, c in items:
+            n = owners.get(e, 0)
+            if n == 1:
+                bits.append(f"🔥{tag(e, c)}")
+            elif n < total:
+                bits.append(f"{tag(e, c)} ×{n}")
+            elif with_everyone:
+                bits.append(f"{tag(e, c)} ⚖️")
+        return f"✅ played: {esc(', '.join(bits))}" if bits else None
+
+    def unique(items: list[tuple[int, bool]]) -> int:
+        return sum(1 for e, _ in items if owners.get(e) == 1)
+
+    def build(detail_level: int) -> str:
+        """2 = everything, 1 = drop template players from the played line,
+        0 = drop the played line. Telegram caps a message at 4096 characters."""
+        blocks = []
+        for r in rows:
+            todo, done = split[r.entry_id]
+            name = f"<b>{esc(clip(r.team_name, 28))}</b>"
+            if not todo and not done:
+                blocks.append(f"{name}\n     no team data")
+                continue
+            if finished:
+                title = f"{name} — <b>{unique(done)}</b> unique of {len(done)}"
+                lines = buckets(done)
+            else:
+                if todo:
+                    title = f"{name} — <b>{unique(todo)}</b> unique of {len(todo)} left"
+                else:
+                    title = f"{name} — all played"
+                lines = buckets(todo)
+                played = played_line(done, detail_level >= 2) if detail_level >= 1 else None
+                if played:
+                    lines.append(played)
+            blocks.append(title + "".join(f"\n     {line}" for line in lines))
+
+        if finished:
+            head = f"🔮 <b>Who owned what</b> · GW{table.event} · all played"
+            foot = ("<i>🔥 nobody else started him\n"
+                    "◐ ×n = how many managers started him\n"
+                    "⚖️ everyone started him, so he cancelled out\n"
+                    "ⓒ = captain, counted double\n"
+                    "Stays up until the next deadline.</i>")
+        else:
+            head = f"🔮 <b>Where you can still gain</b> · GW{table.event}"
+            foot = ("<i>🔥 nobody else has him — every point is a point gained\n"
+                    "◐ ×n = how many managers have him\n"
+                    "⚖️ everyone has him, so he cancels out\n"
+                    "ⓒ = captain, counts double</i>")
+        return f"{head}\n\n" + "\n\n".join(blocks) + f"\n\n{foot}"
+
+    text = build(2)
+    for level in (1, 0):
+        if len(text) <= 4000:
+            break
+        text = build(level)
+    return text
 
 
 def render_differentials(

@@ -206,7 +206,9 @@ async def test_page_is_served_with_caching_and_safety_headers(monkeypatch):
         assert resp.status == 200 and resp.content_type == "text/html"
         body = await resp.text()
         assert "<!doctype html>" in body.lower() and "api/league" in body
-        assert "connect-src 'self'" in resp.headers["Content-Security-Policy"]
+        csp = resp.headers["Content-Security-Policy"]
+        assert "connect-src 'self'" in csp
+        assert "frame-ancestors 'self' https://web.telegram.org" in csp   # Telegram Web only
         assert resp.headers["Referrer-Policy"] == "no-referrer"
 
         again = await client.get("/stadium/", headers={"If-None-Match": resp.headers["ETag"]})

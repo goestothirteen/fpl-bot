@@ -44,7 +44,9 @@ CSP = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "font-src https://fonts.gstatic.com; "
     "img-src 'self' data: https://fantasy.premierleague.com https://resources.premierleague.com; "
-    "connect-src 'self'"
+    "connect-src 'self'; "
+    # Telegram Web shows Mini Apps in a frame; nobody else has a reason to.
+    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
 )
 
 

@@ -313,7 +313,8 @@ machine without the proxy run `docker network create edge` once).
 1. In the proxy's Caddyfile, inside the site that should carry it:
 
    ```
-   handle /stadium* {
+   @stadium path /stadium /stadium/*
+   handle @stadium {
        reverse_proxy fpl-bot:8080
    }
    ```

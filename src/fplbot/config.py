@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     web_host: str = "0.0.0.0"
     web_port: int = 8080
 
+    # Stadium page (served by the bot itself under /stadium/). Leave both empty
+    # and the live keyboard keeps the old "Teams" picture button.
+    stadium_url: str = ""        # public https address of /stadium/, via the proxy
+    stadium_tg_link: str = ""    # optional https://t.me/<bot>/<app> Mini App link
+
     # Storage
     database_url: str = "postgresql+asyncpg://fpl:fpl@localhost:5432/fpl"
     redis_url: str = "redis://localhost:6379/0"

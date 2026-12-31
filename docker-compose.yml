@@ -15,7 +15,13 @@ services:
       REDIS_URL: redis://redis:6379/0
     expose:
       - "8080"
-    networks: [internal, web]
+    networks:
+      internal:
+      web:
+      # The shared reverse proxy (edge-caddy) lives on this network and reaches
+      # the stadium page as http://fpl-bot:8080. Nothing is published on the host.
+      edge:
+        aliases: [fpl-bot]
 
   db:
     image: postgres:16-alpine
@@ -69,3 +75,5 @@ volumes:
 networks:
   internal:
   web:
+  edge:
+    external: true

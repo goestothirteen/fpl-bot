@@ -18,6 +18,7 @@ from ..live.poller import LivePoller
 from ..logging_conf import configure_logging, get_logger
 from ..scheduler.jobs import build_scheduler
 from ..services.live import LiveEngine
+from ..web import stadium
 from .handlers import analysis_cmds, info, live, misc, teams, wager
 from .handlers import setup as setup_handlers
 from .middlewares import ChatContextMiddleware, ThrottleMiddleware
@@ -128,10 +129,12 @@ async def run(settings: Settings | None = None) -> None:
 
 
 async def _serve_health(engine: LiveEngine, settings: Settings) -> web.AppRunner:
-    """Just /healthz, for the Docker healthcheck when we're long-polling."""
+    """/healthz for the Docker healthcheck, plus the stadium page and its feed.
+    In polling mode this is the only web server there is."""
     app = web.Application()
     app["engine"] = engine
     app.router.add_get("/healthz", _healthz)
+    stadium.setup(app, engine, settings)
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, settings.web_host, settings.web_port).start()
@@ -152,6 +155,7 @@ async def _run_webhook(bot: Bot, dp: Dispatcher, engine: LiveEngine, settings: S
     app = web.Application()
     app["engine"] = engine
     app.router.add_get("/healthz", _healthz)
+    stadium.setup(app, engine, settings)
     SimpleRequestHandler(
         dispatcher=dp, bot=bot, secret_token=settings.webhook_secret, engine=engine
     ).register(app, path=settings.webhook_path)

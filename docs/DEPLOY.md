@@ -294,3 +294,49 @@ docker compose --profile webhook up -d --build
 
 Caddy fetches a Let's Encrypt certificate automatically. To go back, set
 `USE_POLLING=true` and run `docker compose up -d` without the profile.
+
+---
+
+## The stadium page
+
+The bot serves a small web page at `/stadium/` on the same port as its health
+check: every manager's squad on a pitch, lit up while matches are on, plus a
+"who has who" comparison. One static file and one JSON endpoint; nothing to
+build and no extra container. The "🏟 Stadium" button replaces "⚽ Teams" on the
+live keyboard, opens for whoever taps it and posts nothing to the chat.
+
+It needs a public https address, so the bot container joins the shared reverse
+proxy's Docker network (`edge`, alias `fpl-bot`). That network must exist
+before `docker compose up` (the proxy's own compose file creates it; on a
+machine without the proxy run `docker network create edge` once).
+
+1. In the proxy's Caddyfile, inside the site that should carry it:
+
+   ```
+   handle /stadium* {
+       reverse_proxy fpl-bot:8080
+   }
+   ```
+
+   Only `/stadium` is exposed. `/healthz` and the rest stay private.
+
+2. In `.env`:
+
+   ```bash
+   STADIUM_URL=https://your.domain/stadium/
+   ```
+
+   then `docker compose up -d bot`. Leave it empty and the old Teams button
+   comes back.
+
+3. Optional, to open inside Telegram as a Mini App rather than in the in-app
+   browser: in @BotFather send `/newapp`, pick the bot, and give it the same
+   address as its Web App URL. Put the link BotFather returns in `.env`:
+
+   ```bash
+   STADIUM_TG_LINK=https://t.me/<bot>/<app>
+   ```
+
+The link in the button carries a signed league token, so the feed only answers
+for leagues the bot itself has handed out. Add `?demo=1` (matchday) or
+`?demo=off` (lights off) to the address to see the page with sample data.
